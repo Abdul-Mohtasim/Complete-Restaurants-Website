@@ -11,7 +11,8 @@
     "db:generate": "dotenv -e ../.env -- prisma generate --schema ../database/prisma/schema.prisma",
     "db:push": "dotenv -e ../.env -- prisma db push --schema ../database/prisma/schema.prisma",
     "db:migrate": "dotenv -e ../.env -- prisma migrate dev --schema ../database/prisma/schema.prisma",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "db:migrate:deploy": "prisma migrate deploy --schema ../database/prisma/schema.prisma"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",
