@@ -51,3 +51,27 @@ Forward the API's structured JSON logs to the deployment platform and configure 
 - Socket.IO connection failures after a deployment.
 
 Each alert needs an owner, severity, notification route, runbook link, and an explicit recovery or rollback action. Confirm one alert delivery during staging before production rollout.
+
+## Render release commands
+
+The API Docker build generates Prisma Client before compiling the backend. Configure Render's API web service pre-deploy command as:
+
+```text
+npm run release:api
+```
+
+Configure its start command as:
+
+```text
+npm run start:api
+```
+
+The pre-deploy command applies committed migrations before the new API starts. It does not seed catalog data or create an administrator.
+
+## One-time administrator provisioning
+
+After the approved staging catalog and roles exist, run `npm run db:bootstrap-admin` from a protected operator shell with `ADMIN_BOOTSTRAP_CONFIRMATION`, `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_FIRST_NAME`, and `ADMIN_BOOTSTRAP_LAST_NAME` supplied as private environment variables. Remove those variables immediately after success. The command is idempotent in the safe direction and refuses to overwrite an existing user or administrator.
+
+## Render proxy and health checks
+
+The API health check is `/api/v1/health/live`. The dependency readiness check is `/api/v1/health/ready` and reports PostgreSQL and Redis status. The web health check is `/healthz`. Set the web service's `API_UPSTREAM` to the public HTTPS API origin so Nginx can proxy API and Socket.IO traffic between separate Render services.

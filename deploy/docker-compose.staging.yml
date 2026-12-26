@@ -15,14 +15,30 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.staging}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.staging}
     volumes:
       - staging-redis:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
       interval: 5s
       timeout: 5s
       retries: 12
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    env_file:
+      - path: ../.env.staging
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.staging}
+    command: ["npm", "run", "db:migrate:deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   api:
     build:
@@ -33,11 +49,11 @@ services:
         required: false
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.staging}
-      REDIS_URL: redis://redis:6379
-      NODE_ENV: ${NODE_ENV:-production}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env.staging}
+      NODE_ENV: ${NODE_ENV:-staging}
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     expose:
@@ -47,8 +63,11 @@ services:
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
+    environment:
+      API_UPSTREAM: ${API_UPSTREAM:-http://api:4000}
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
       - "8080:80"
 

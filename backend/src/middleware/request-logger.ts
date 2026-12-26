@@ -27,7 +27,7 @@ export const requestLogger: RequestHandler = (request, response, next) => {
 }
 
 export const logApiError: ErrorRequestHandler = (error, request, _response, next) => {
-  const detail = process.env.NODE_ENV === 'production' ? undefined : error instanceof Error ? error.message : String(error)
+  const detail = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? undefined : error instanceof Error ? error.message : String(error)
   console.error(JSON.stringify({
     event: 'api.error',
     requestId: request.requestId,

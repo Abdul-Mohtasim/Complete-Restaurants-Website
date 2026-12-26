@@ -29,6 +29,7 @@ import { createRateLimiters } from './middleware/rate-limit.js'
 import { logApiError, requestLogger } from './middleware/request-logger.js'
 
 const config = validateEnvironment()
+const deploymentRequiresRedis = config.NODE_ENV === 'staging' || config.NODE_ENV === 'production'
 const redisClient = config.REDIS_URL ? createClient({ url: config.REDIS_URL, socket: { connectTimeout: 5000, reconnectStrategy: false } }) : undefined
 if (redisClient) {
   redisClient.on('error', (error) => {
@@ -37,8 +38,8 @@ if (redisClient) {
   try {
     await redisClient.connect()
   } catch (error) {
-    await redisClient?.disconnect().catch(() => undefined)
-    if (config.NODE_ENV === 'production') throw new Error('Redis is required and unavailable for the production rate-limit store.')
+    await redisClient.disconnect().catch(() => undefined)
+    if (deploymentRequiresRedis) throw new Error('Redis is required and unavailable for the staging or production rate-limit store.')
     console.warn(JSON.stringify({ event: 'redis.unavailable', mode: 'memory-rate-limit-fallback', errorType: error instanceof Error ? error.name : 'UnknownError' }))
   }
 }
@@ -73,17 +74,26 @@ app.get('/api/v1/health/live', (_request, response) => {
   response.json({ status: 'ok', service: 'ember-grain-api' })
 })
 
-const databaseHealth = asyncHandler(async (_request, response) => {
+const dependencyHealth = asyncHandler(async (_request, response) => {
+  let databaseConnected = true
   try {
     await prisma.$queryRaw`SELECT 1`
-    response.json({ status: 'ok', database: 'connected', service: 'ember-grain-api' })
   } catch {
-    response.status(503).json({ status: 'unavailable', database: 'disconnected', service: 'ember-grain-api' })
+    databaseConnected = false
   }
+
+  const redisConnected = !deploymentRequiresRedis || redisClient?.isReady === true
+  const ready = databaseConnected && redisConnected
+  response.status(ready ? 200 : 503).json({
+    status: ready ? 'ok' : 'unavailable',
+    database: databaseConnected ? 'connected' : 'disconnected',
+    redis: redisConnected ? 'connected' : 'disconnected',
+    service: 'ember-grain-api',
+  })
 })
 
-app.get('/api/v1/health', databaseHealth)
-app.get('/api/v1/health/ready', databaseHealth)
+app.get('/api/v1/health', dependencyHealth)
+app.get('/api/v1/health/ready', dependencyHealth)
 
 app.get('/api/v1/catalog', asyncHandler(async (_request, response) => {
   const catalog = await getCatalog()
@@ -143,20 +153,42 @@ app.use(errorHandler)
 const server = createServer(app)
 const realtimeServer = setupRealtime(server, allowedOrigin)
 
+await prisma.$connect()
+await prisma.$queryRaw`SELECT 1`
+
 server.listen(port, () => {
   console.log(JSON.stringify({ event: 'api.started', service: 'ember-grain-api', port, environment: config.NODE_ENV }))
 })
 
-async function shutdown(signal: string) {
+let shuttingDown = false
+async function shutdown(signal: string, exitCode = 0) {
+  if (shuttingDown) return
+  shuttingDown = true
   console.log(JSON.stringify({ event: 'api.shutdown', signal }))
-  realtimeServer.close(() => {
-    server.close(async () => {
-      await prisma.$disconnect()
-      if (redisClient?.isOpen) await redisClient.quit()
-      process.exit(0)
+  const timeout = setTimeout(() => process.exit(1), 10000)
+  try {
+    await new Promise<void>((resolve) => {
+      realtimeServer.close(() => {
+        server.close(() => resolve())
+      })
     })
-  })
+    await prisma.$disconnect()
+    if (redisClient?.isOpen) await redisClient.quit()
+    clearTimeout(timeout)
+    process.exit(exitCode)
+  } catch {
+    clearTimeout(timeout)
+    process.exit(1)
+  }
 }
 
 process.on('SIGINT', () => void shutdown('SIGINT'))
 process.on('SIGTERM', () => void shutdown('SIGTERM'))
+process.on('uncaughtException', (error) => {
+  console.error(JSON.stringify({ event: 'process.uncaught_exception', errorType: error instanceof Error ? error.name : 'UnknownError' }))
+  void shutdown('uncaughtException', 1)
+})
+process.on('unhandledRejection', (reason) => {
+  console.error(JSON.stringify({ event: 'process.unhandled_rejection', errorType: reason instanceof Error ? reason.name : typeof reason }))
+  void shutdown('unhandledRejection', 1)
+})

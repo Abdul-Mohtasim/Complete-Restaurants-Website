@@ -9,7 +9,7 @@ const refreshCookieName = 'ember_refresh_token'
 const refreshCookieOptions = {
   httpOnly: true,
   sameSite: 'lax' as const,
-  secure: process.env.NODE_ENV === 'production',
+  secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
   path: '/api/v1/auth',
   maxAge: 30 * 24 * 60 * 60 * 1000,
 }

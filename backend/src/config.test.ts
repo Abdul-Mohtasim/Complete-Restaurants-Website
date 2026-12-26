@@ -11,6 +11,7 @@ const baseEnvironment = {
   JWT_ACCESS_SECRET: 'a'.repeat(48),
   JWT_REFRESH_SECRET: 'b'.repeat(48),
   PAYMENT_PROVIDER: 'sandbox',
+  PAYMENT_WEBHOOK_SECRET: 'local-payment-webhook-secret',
   TRUST_PROXY: 'false',
 }
 
@@ -25,7 +26,38 @@ test('rejects unsafe production configuration', () => {
   assert.throws(() => validateEnvironment({
     ...baseEnvironment,
     NODE_ENV: 'production',
-  }), /Production environment validation failed/)
+  }), /Deployment environment validation failed/)
+})
+
+test('accepts a complete HTTPS staging configuration', () => {
+  const config = validateEnvironment({
+    ...baseEnvironment,
+    NODE_ENV: 'staging',
+    CORS_ORIGIN: 'https://staging.example.test',
+    PAYMENT_PROVIDER: 'safepay',
+    TRUST_PROXY: 'true',
+    REDIS_URL: 'redis://redis.example.test:6379',
+    SAFEPAY_ENVIRONMENT: 'sandbox',
+    SAFEPAY_MERCHANT_API_KEY: 'merchant-api-key',
+    SAFEPAY_MERCHANT_SECRET: 'merchant-secret',
+    SAFEPAY_WEBHOOK_SECRET: 'webhook-secret',
+    SAFEPAY_SUCCESS_URL: 'https://staging.example.test/payment/success?payment_id={paymentId}',
+    SAFEPAY_CANCEL_URL: 'https://staging.example.test/payment/cancel?payment_id={paymentId}',
+  })
+  assert.equal(config.NODE_ENV, 'staging')
+  assert.equal(config.TRUST_PROXY, true)
+  assert.equal(config.SAFEPAY_ENVIRONMENT, 'sandbox')
+})
+
+test('requires Redis in staging', () => {
+  assert.throws(() => validateEnvironment({
+    ...baseEnvironment,
+    NODE_ENV: 'staging',
+    CORS_ORIGIN: 'https://staging.example.test',
+    TRUST_PROXY: 'true',
+    PAYMENT_PROVIDER: 'sandbox',
+    PAYMENT_WEBHOOK_SECRET: 'staging-webhook-secret',
+  }), /REDIS_URL is required/)
 })
 
 test('accepts a complete HTTPS production configuration', () => {

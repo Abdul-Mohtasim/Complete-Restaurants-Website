@@ -10,7 +10,7 @@ const cartCookieName = 'ember_cart_session'
 const cartCookieOptions = {
   httpOnly: true,
   sameSite: 'lax' as const,
-  secure: process.env.NODE_ENV === 'production',
+  secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
   path: '/api/v1/cart',
   maxAge: 180 * 24 * 60 * 60 * 1000,
 }
